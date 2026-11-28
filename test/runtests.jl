@@ -31,6 +31,14 @@ relres(A, B, C, X) = norm(A*X + X*B - C) / (norm(A)*norm(X) + norm(B)*norm(X))
         end
     end
 
+    @testset "Hessenbergova forma" begin
+        A = randn(8, 8)
+        H, Q = hessenberg_householder(A)
+        @test Q'*Q ≈ I
+        @test Q*H*Q' ≈ A
+        @test all(H[i, j] == 0 for j in 1:8 for i in j+2:8)
+    end
+
 end
 
 end # module TestBartelsStewart
