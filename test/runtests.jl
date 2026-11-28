@@ -70,6 +70,16 @@ relres(A, B, C, X) = norm(A*X + X*B - C) / (norm(A)*norm(X) + norm(B)*norm(X))
             @test X ≈ bartels_stewart(A, B, C; builtin_schur = true)
         end
     end
+
+    @testset "Kompleksne svojstvene vrijednosti (blokovi 2×2)" begin
+        R(θ) = [cos(θ) -sin(θ); sin(θ) cos(θ)]
+        A = cat(2R(0.3), 3R(1.1), fill(0.5, 1, 1), dims = (1, 2)) + 0.1randn(5, 5)
+        B = cat(R(0.7), 4R(2.0), dims = (1, 2)) + 0.1randn(4, 4)
+        C = randn(5, 4)
+        X = bartels_stewart(A, B, C)
+        @test relres(A, B, C, X) < 1e-12
+    end
+    
 end
 
 end # module TestBartelsStewart
