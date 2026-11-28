@@ -55,6 +55,21 @@ relres(A, B, C, X) = norm(A*X + X*B - C) / (norm(A)*norm(X) + norm(B)*norm(X))
         end
     end
 
+    @testset "block_ranges" begin
+        T = [1.0 2 3 4; 0 1 5 6; 0 -2 1 7; 0 0 0 9]
+        @test block_ranges(T) == [1:1, 2:3, 4:4]
+        @test block_ranges(Matrix(T'); lower = true) == [1:1, 2:3, 4:4]
+    end
+
+    @testset "Sylvester AX + XB = C" begin
+        for (m, n) in [(1, 1), (1, 3), (2, 2), (4, 3), (10, 7), (25, 25)]
+            A, B, C = randn(m, m), randn(n, n), randn(m, n)
+            X = bartels_stewart(A, B, C)
+            @test relres(A, B, C, X) < 1e-12
+            @test X ≈ sylvester(A, B, -C)          # Julia rješava AX + XB + C = 0
+            @test X ≈ bartels_stewart(A, B, C; builtin_schur = true)
+        end
+    end
 end
 
 end # module TestBartelsStewart
