@@ -7,7 +7,7 @@
 # ispod njih same nule.
 
 # POMOCNA FUNKCIJA ZA FRANCIS STEP, PRIMA MATRICE H i Q, indexe hi,lo i vrijednosti s i t (ZBROJ I UMNOŽAK KORIJENA)
-function francis_step!(H,Q,hi,lo,s,t)
+function francis_step!(H,Q,lo,hi,s,t)
     N = size(H, 1)
     # (H - mi1*I)(H - m2*I) = H^2 - s*H + t*I
     h11, h12 = H[lo, lo], H[lo, lo+1]

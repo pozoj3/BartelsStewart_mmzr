@@ -43,8 +43,8 @@ relres(A, B, C, X) = norm(A*X + X*B - C) / (norm(A)*norm(X) + norm(B)*norm(X))
         for n in [1, 2, 3, 5, 10, 30]
             A = randn(n, n)
             T, U = real_schur(A)
-            @test U'U ≈ I
-            @test UT*U' ≈ A
+            @test U'*U ≈ I
+            @test U*T*U' ≈ A
             @test all(T[i, j] == 0 for j in 1:n for i in j+2:n)
             @test all(length(r) <= 2 for r in block_ranges(T))
             for r in block_ranges(T)
@@ -66,7 +66,7 @@ relres(A, B, C, X) = norm(A*X + X*B - C) / (norm(A)*norm(X) + norm(B)*norm(X))
             A, B, C = randn(m, m), randn(n, n), randn(m, n)
             X = bartels_stewart(A, B, C)
             @test relres(A, B, C, X) < 1e-12
-            @test X ≈ sylvester(A, B, -C)          # Julia rješava AX + XB + C = 0
+            @test X ≈ sylvester(A, B, -C)   
             @test X ≈ bartels_stewart(A, B, C; builtin_schur = true)
         end
     end
