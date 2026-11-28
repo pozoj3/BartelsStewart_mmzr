@@ -41,4 +41,20 @@ relres(A, B, C, X) = norm(A*X + X*B - C) / (norm(A)*norm(X) + norm(B)*norm(X))
 
 end
 
+@testset "Realna Schurova forma" begin
+        for n in [1, 2, 3, 5, 10, 30]
+            A = randn(n, n)
+            T, U = real_schur(A)
+            @test U'U ≈ I
+            @test UT*U' ≈ A
+            @test all(T[i, j] == 0 for j in 1:n for i in j+2:n)
+            @test all(length(r) <= 2 for r in block_ranges(T))
+            for r in block_ranges(T)
+                length(r) == 2 && @test all(!isreal, eigvals(T[r, r]))
+            end
+            @test sort(eigvals(T), by = z -> (real(z), imag(z))) ≈
+                  sort(eigvals(A), by = z -> (real(z), imag(z)))
+        end
+    end
+
 end # module TestBartelsStewart
