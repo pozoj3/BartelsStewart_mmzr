@@ -79,6 +79,23 @@ relres(A, B, C, X) = norm(A*X + X*B - C) / (norm(A)*norm(X) + norm(B)*norm(X))
         X = bartels_stewart(A, B, C)
         @test relres(A, B, C, X) < 1e-12
     end
+
+    @testset "Ljapunov AᵀX + XA = C" begin
+        for n in [1, 2, 3, 6, 20]
+            A = randn(n, n)
+            C = randn(n, n); C = C + C'
+            X = lyapunov_bs(A, C)
+            @test norm(A'*X + X*A - C) / (2norm(A)*norm(X)) < 1e-12
+            @test X ≈ X'
+            @test X ≈ lyap(Matrix(A'), -C)
+        end
+    end
+
+    @testset "Singularan slučaj (αᵢ + βⱼ = 0)" begin
+        A = [1.0 0; 0 2]
+        B = [-1.0 0; 0 3]
+        @test_throws Exception bartels_stewart(A, B, ones(2, 2))
+    end
     
 end
 
