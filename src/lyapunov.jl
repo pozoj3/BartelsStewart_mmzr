@@ -19,3 +19,19 @@ function solve_quasitriangular_lyapunov!(Ap, Y)
     end
     return Y
 end
+
+function lyapunov_bs(A, C; builtin_schur = false, tol = eps())
+    n = size(A, 1)
+    size(A) == (n, n) || throw(DimensionMismatch("A mora biti kvadratna"))
+    size(C) == (n, n) || throw(DimensionMismatch("C mora biti $(n)×$(n)"))
+    issymmetric(C) || @warn "C nije simetrična; koristi se (C + Cᵀ)/2"
+
+    Ap, U = schur_form(A; builtin = builtin_schur, tol = tol)
+
+    Y = U' * ((C + C') / 2) * U
+
+    solve_quasitriangular_lyapunov!(Ap, Y)
+
+    X = U * Y * U'
+    return (X + X') / 2
+end
