@@ -66,4 +66,41 @@ redovi = log2.(greske[1:end-1] ./ greske[2:end]) ./ log2.(hs[1:end-1] ./ hs[2:en
 println("    procijenjeni red konvergencije: ", round.(redovi; digits = 2), "   (teorija: 2)")
 
 
+
+# usporedba s izravnim rijesavanjem sustava reda m*n 
+println("\n1b) Bartels-Stewart vs. izravno rješavanje sustava reda m*n")
+Nd = [5, 10, 15, 20, 30, 40]
+nepoznanice, t_bs, t_dir = Int[], Float64[], Float64[]
+for N in Nd
+    A, B, x, y, h = poisson_sustav(N)
+    m, n = length(x), length(y)
+    F = randn(m, n)
+
+    t1 = minimum(@elapsed(bartels_stewart(A, B, F)) for _ in 1:3)
+    M  = kron(Matrix(1.0I, n, n), A) + kron(Matrix(B'), Matrix(1.0I, m, m))
+    t2 = minimum(@elapsed(M \ vec(F)) for _ in 1:3)
+    razlika = maximum(abs, reshape(M \ vec(F), m, n) - bartels_stewart(A, B, F))
+
+    push!(nepoznanice, m * n); push!(t_bs, t1); push!(t_dir, t2)
+    @printf("    %5d nepoznanica:  Bartels-Stewart %.4f s,  izravno %.4f s  (matrica %6.1f MB),  razlika %.1e\n",
+            m * n, t1, t2, sizeof(M) / 2^20, razlika)
+end
+
+p_konv = plot(hs, greske; marker = :circle, xscale = :log10, yscale = :log10, xflip = true,
+              xticks = (hs, [@sprintf("%.3f", h) for h in hs]),
+              label = "max |U - u|", xlabel = "h", ylabel = "greška",
+              title = "Konvergencija (shema s 5 točaka)", titlefontsize = 10, legend = :topright)
+plot!(p_konv, hs, greske[1] .* (hs ./ hs[1]) .^ 2; linestyle = :dash, color = :gray, label = "~ h^2")
+
+p_vrijeme = plot(nepoznanice, [t_bs t_dir]; marker = :circle, xscale = :log10, yscale = :log10,
+                 label = ["Bartels-Stewart" "izravno (Gauss, mn x mn)"],
+                 xlabel = "broj nepoznanica m*n", ylabel = "vrijeme [s]",
+                 title = "Cijena rješavanja", titlefontsize = 10, legend = :topleft)
+
+savefig(plot(p_konv, p_vrijeme; layout = (1, 2), size = (1000, 420),
+             left_margin = 6Plots.mm, bottom_margin = 6Plots.mm),
+        slika("primjer1_konvergencija.png"))
+println("    -> ", slika("primjer1_konvergencija.png"))
+
+
 end # module PrimjerPoisson
