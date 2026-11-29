@@ -14,7 +14,7 @@ include("hessenberg.jl")   # Householder → gornja Hessenbergova forma
 include("schur.jl")        # QR algoritam → realna Schurova forma
 include("smallsolve.jl")   # mali sustavi (blokovi reda 1 ili 2)
 include("sylvester.jl")    # AX + XB = C
-#include("lyapunov.jl")     # AᵀX + XA = C
+include("lyapunov.jl")     # AᵀX + XA = C
 
 export bartels_stewart, lyapunov_bs
 
