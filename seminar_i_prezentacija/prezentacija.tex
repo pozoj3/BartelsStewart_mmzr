@@ -1,0 +1,534 @@
+\documentclass[aspectratio=169,10pt]{beamer}
+\usetheme[progressbar=frametitle,numbering=fraction,block=fill]{metropolis}
+\usepackage[provide=*,croatian]{babel}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning}
+\usepackage{fancyvrb}
+\graphicspath{{slike/}}
+
+\definecolor{akcent}{HTML}{1F6F8B}
+\definecolor{tamna}{HTML}{23373B}
+\definecolor{svijetla}{HTML}{E8F1F4}
+\setbeamercolor{frametitle}{bg=tamna}
+\setbeamercolor{progress bar}{fg=akcent}
+\setbeamercolor{alerted text}{fg=akcent}
+\setbeamercolor{title separator}{fg=akcent}
+\setbeamerfont{frametitle}{size=\large}
+
+\tikzset{
+  korak/.style={draw=akcent, fill=svijetla, rounded corners=3pt, line width=0.8pt,
+                minimum width=3.2cm, minimum height=1.25cm, align=center, font=\small},
+  strelica/.style={-{Stealth[length=2.4mm]}, line width=1pt, draw=akcent}
+}
+\newcommand{\naslov}[1]{\par\smallskip{\color{akcent}\textbf{#1}}\par\nobreak\smallskip}
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\vecop}{\operatorname{vec}}
+\newcommand{\tr}{\operatorname{tr}}
+\title{Bartels–Stewartov algoritam za Sylvesterovu jednadžbu}
+\author{Marko Golemac \: Petar Grubić \: Ana Pelko}
+\date{1. prosinca 2026.}
+
+\begin{document}
+
+\maketitle
+
+\begin{frame}{Pregled}
+\begin{columns}[T,onlytextwidth]
+\column{0.5\textwidth}
+\begin{enumerate}
+  \item Problem: matrična jednadžba $AX + XB = C$
+  \item Realna Schurova forma
+  \item Bartels–Stewartov algoritam
+  \item Simetrični (Ljapunovljev) slučaj
+\end{enumerate}
+\column{0.5\textwidth}
+\begin{enumerate}\setcounter{enumi}{4}
+  \item Implementacija u Juliji
+  \item Točnost i brzina
+  \item Primjene
+  \item Zaključak
+\end{enumerate}
+\end{columns}
+\end{frame}
+
+\section{Problem}
+
+\begin{frame}{Matrična jednadžba $AX + XB = C$}
+\naslov{Zadano i traženo}
+Za realne $A \in \R^{m\times m}$, $B \in \R^{n\times n}$, $C \in \R^{m\times n}$ tražimo $X \in \R^{m\times n}$:
+\[
+  \underbrace{AX + XB = C}_{\text{Sylvesterova jednadžba}}
+  \qquad\qquad
+  \underbrace{A^{T}X + XA = C,\;\; C = C^{T}}_{\text{Ljapunovljeva jednadžba}}
+\]
+\begin{itemize}
+  \item $X$ se množi s obje strane, jednadžbu nije moguće riješiti jednostavnim algebarskim preuređivanjem u eksplicitni oblik
+  \item jednadžba je linearna po $X$ \;$\Rightarrow$\; linearni sustav s $mn$ nepoznanica
+\end{itemize}
+
+\naslov{Gdje se pojavljuje}
+\begin{itemize}
+  \item teorija upravljanja: stabilnost, gramijani, redukcija modela
+  \item obrada signala i filtriranje
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Postojanje i jedinstvenost rješenja}
+Operator $\vecop$ slaže stupce matrice u jedan vektor. Uz $\vecop(AXB) = (B^{T}\otimes A)\vecop(X)$:
+\[
+  \bigl(I_n \otimes A + B^{T} \otimes I_m\bigr)\,\vecop(X) = \vecop(C)
+  \qquad \text{(sustav reda } mn\text{)}
+\]
+Svojstvene vrijednosti te matrice su svi zbrojevi $\alpha_i + \beta_j$, gdje su $\alpha_i$ sv.\ vrijednosti od $A$, a $\beta_j$ od $B$.
+
+\begin{block}{Teorem}
+$AX + XB = C$ ima jedinstveno rješenje za svaki $C$ \;$\iff$\; $\alpha_i + \beta_j \neq 0$ za sve $i, j$.
+\end{block}
+
+\begin{itemize}
+  \item za Ljapunovljevu jednadžbu: $\alpha_i + \alpha_j \neq 0$; ispunjeno npr.\ kad je $\operatorname{Re}\alpha_i < 0$ za sve $i$
+  \item intuicija: \;$(a + b)\,x = c$ \;$\Rightarrow$\; $x = c/(a+b)$ postoji $\iff a + b \neq 0$
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Zašto ne izravno?}
+\begin{columns}[T,onlytextwidth]
+\column{0.48\textwidth}
+\naslov{1. Gaussova eliminacija [sustav reda $mn$]}
+\begin{itemize}
+  \item $\approx \tfrac{2}{3}(mn)^3$ operacija
+  \item $(mn)^2$ memorije
+  \item $m = n = 100$: \alert{$\sim 10^{12}$ operacija}, matrica od 800 MB
+\end{itemize}
+
+\column{0.48\textwidth}
+\naslov{2. Svojstveni vektori}
+$A = P\Lambda P^{-1}$, $B = QMQ^{-1}$, \;$Y = P^{-1}XQ$
+$\Lambda Y + YM = P^{-1}CQ\;\Rightarrow\;y_{ij} = \frac{(P^{-1}CQ)_{ij}}{\alpha_i + \beta_j}$
+\begin{itemize}
+  \item jeftino, ali \alert{nestabilno} kad je svojstveni sustav loše uvjetovan
+  \item ne radi za nedijagonalizabilne matrice
+\end{itemize}
+\end{columns}
+
+\vspace{10pt}
+\begin{alertblock}{Ideja Bartelsa i Stewarta}
+Umjesto dijagonalizacije koristiti \textbf{realnu Schurovu formu}: samo ortogonalne transformacije
+($\kappa_2 = 1$) i cijena $\mathcal{O}(m^3 + n^3)$.
+\end{alertblock}
+\end{frame}
+
+\section{Metoda}
+
+\begin{frame}{Realna Schurova forma}
+\begin{columns}[T,onlytextwidth]
+\column{0.55\textwidth}
+\begin{block}{Teorem}
+Za svaki $A \in \R^{n\times n}$ postoji ortogonalna $U$ takva da je
+\[
+  U^{T}AU = \begin{bmatrix} T_{11} & \cdots & T_{1p} \\ & \ddots & \vdots \\ 0 & & T_{pp} \end{bmatrix},
+\]
+a dijagonalni blokovi $T_{kk}$ su reda $1$ ili $2$.
+\end{block}
+\begin{itemize}
+  \item blok $1\times1$: realna sv.\ vrijednost
+  \item blok $2\times2$: par kompleksno konjugiranih
+  \item donja forma: gornja forma od $A^{T}$, transponirana
+  \item postoji za svaku matricu
+\end{itemize}
+
+\column{0.42\textwidth}
+\centering
+\includegraphics[height=0.74\textheight]{schur_desno.png}\\[-2pt]
+{\scriptsize $A'$ (donja), $B'$ (gornja)}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Računanje Schurove forme}
+\begin{columns}[T,onlytextwidth]
+\column{0.48\textwidth}
+\naslov{1. Householder $\to$ Hessenbergova forma}
+Refleksije $P = I - 2vv^{T}$ poništavaju elemente ispod poddijagonale:
+\[
+  H = Q^{T}AQ =
+  \begin{bmatrix}
+    * & * & * & * \\ * & * & * & * \\ 0 & * & * & * \\ 0 & 0 & * & *
+  \end{bmatrix}
+\]
+Konačno mnogo koraka. ($n-2$)
+
+\column{0.48\textwidth}
+\naslov{2. QR algoritam (Francisov dvostruki korak)}
+\begin{itemize}
+  \item pomaci $\mu_1, \mu_2$ = sv.\ vrijednosti donjeg desnog bloka $2\times2$
+  \item koriste se samo $s = \mu_1 + \mu_2$ i $t = \mu_1\mu_2$ \;$\Rightarrow$\; realna aritmetika
+  \item poddijagonalni elementi teže nuli
+\end{itemize}
+Element je zanemariv ako je
+\[
+  |h_{i,i-1}| \le \varepsilon\, \|H\|_{\infty}
+\]
+\end{columns}
+\end{frame}
+
+\begin{frame}{Bartels–Stewartov algoritam u četiri koraka}
+\centering
+\begin{tikzpicture}[node distance=0.3cm and 0.4cm]
+  \node[korak] (k1) {\textbf{1. Schurove forme}\\$A' = U^{T}AU$ (donja)\\$B' = V^{T}BV$ (gornja)};
+  \node[korak, right=of k1] (k2) {\textbf{2. Desna strana}\\$C' = U^{T}CV$};
+  \node[korak, right=of k2] (k3) {\textbf{3. Supstitucija}\\$A'X' + X'B' = C'$};
+  \node[korak, right=of k3] (k4) {\textbf{4. Povratak}\\$X = UX'V^{T}$};
+  \draw[strelica] (k1) -- (k2);
+  \draw[strelica] (k2) -- (k3);
+  \draw[strelica] (k3) -- (k4);
+\end{tikzpicture}
+
+\vspace{14pt}
+\raggedright
+\naslov{Zašto je transformirana jednadžba ekvivalentna polaznoj?}
+Pomnožimo $AX + XB = C$ s $U^{T}$ slijeva i s $V$ zdesna te ubacimo $UU^{T} = VV^{T} = I$:
+\[
+  \underbrace{U^{T}AU}_{A'}\,\underbrace{U^{T}XV}_{X'}
+  + \underbrace{U^{T}XV}_{X'}\,\underbrace{V^{T}BV}_{B'}
+  = \underbrace{U^{T}CV}_{C'}
+\]
+Koraci 1 i 4 su ortogonalne transformacije, pa ne pojačavaju greške.
+\end{frame}
+
+\begin{frame}{Blok-supstitucija}
+\begin{columns}[T,onlytextwidth]
+\column{0.58\textwidth}
+$C'$ i $X'$ dijelimo prema blokovima od $A'$ i $B'$:
+\[
+  A'_{kk}X'_{kl} + X'_{kl}B'_{ll}
+  = C'_{kl} - \sum_{j<k} A'_{kj}X'_{jl} - \sum_{i<l} X'_{ki}B'_{il}
+\]
+\begin{itemize}
+  \item $A'$ donja $\Rightarrow$ suma samo po blokovima \alert{iznad}
+  \item $B'$ gornja $\Rightarrow$ suma samo po blokovima \alert{lijevo}
+  \item redoslijed $X'_{11}, X'_{21}, \dots, X'_{p1}, X'_{12}, \dots$: sve na desnoj strani je već izračunato (blok-supstitucija unaprijed)
+\end{itemize}
+\naslov{Mali sustavi}
+$A'_{kk}, B'_{ll}$ reda $\le 2$ \;$\Rightarrow$\; sustav reda $\le 4$:
+\vspace{-4pt}
+\[
+  \bigl(I \otimes A'_{kk} + (B'_{ll})^{T} \otimes I\bigr)\vecop(X'_{kl}) = \vecop(D_{kl})
+\]
+
+\column{0.38\textwidth}
+\centering
+\includegraphics[width=\textwidth]{redoslijed.png}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Blok-supstitucija}
+\centering
+\begin{columns}[c,onlytextwidth]
+\column{0.68\textwidth}
+\centering
+\begin{tabular}{@{}cc@{}}
+\includegraphics[height=0.36\textheight,trim=40 0 40 0,clip]{gif_korak_01.png} &
+\includegraphics[height=0.36\textheight,trim=40 0 40 0,clip]{gif_korak_09.png} \\
+\includegraphics[height=0.36\textheight,trim=40 0 40 0,clip]{gif_korak_14.png} &
+\includegraphics[height=0.36\textheight,trim=40 0 40 0,clip]{gif_korak_20.png}
+\end{tabular}
+\column{0.3\textwidth}
+\small
+\vspace{8pt}
+\textcolor{red}{\textbf{crveno}}: blok koji se računa
+
+\vspace{4pt}
+\textcolor{orange}{\textbf{narančasto}}: blokovi o kojima ovisi (iznad i lijevo)
+
+\vspace{8pt}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Primjer}
+\begin{columns}[T,onlytextwidth]
+\column{0.4\textwidth}
+\[
+  A' = \begin{bmatrix} 1 & 0 \\ 2 & 3 \end{bmatrix}\!, \;
+  B' = \begin{bmatrix} 4 & 1 \\ 0 & 5 \end{bmatrix}\!,
+\]
+\[
+  C' = \begin{bmatrix} 5 & 13 \\ 9 & 13 \end{bmatrix}
+\]
+Rješenje:
+\[
+  X' = \begin{bmatrix} 1 & 2 \\ 1 & 1 \end{bmatrix}
+\]
+\column{0.56\textwidth}
+\small
+\begin{tabular}{@{}cl@{}}
+\toprule
+ & jednadžba \\
+\midrule
+$x_{11}$ & $(1 + 4)\,x_{11} = 5$ \hfill $\Rightarrow 1$ \\
+$x_{21}$ & $(3 + 4)\,x_{21} = 9 - 2\cdot x_{11}$ \hfill $\Rightarrow 1$ \\
+$x_{12}$ & $(1 + 5)\,x_{12} = 13 - x_{11}\cdot 1$ \hfill $\Rightarrow 2$ \\
+$x_{22}$ & $(3 + 5)\,x_{22} = 13 - 2\cdot x_{12} - x_{21}\cdot 1$ \hfill $\Rightarrow 1$ \\
+\bottomrule
+\end{tabular}
+
+\vspace{10pt}
+\begin{itemize}
+  \item svaki korak koristi samo već izračunate elemente
+  \item nazivnici su $\alpha_i + \beta_j$ \;$\Rightarrow$\; vidi se uloga uvjeta $\alpha_i + \beta_j \neq 0$
+\end{itemize}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Simetrični slučaj $A^{T}X + XA = C$}
+\begin{itemize}
+  \item dovoljna je jedna Schurova redukcija: $A' = U^{T}AU$ gornja $\Rightarrow$ $(A')^{T}$ je donja forma od $A^{T}$
+  \item transformirana jednadžba: \;$(A')^{T}X' + X'A' = C'$, \;uz $C' = U^{T}CU$, $X' = U^{T}XU$
+  \item rješenje je simetrično: $X'_{lk} = (X'_{kl})^{T}$
+\end{itemize}
+
+\naslov{Podjela}
+\[
+  A' = \begin{bmatrix} A'_{11} & A'_{12} \\ 0 & A'_{22} \end{bmatrix}\!, \quad
+  X' = \begin{bmatrix} X'_{11} & (X'_{21})^{T} \\ X'_{21} & X'_{22} \end{bmatrix}
+\]
+\[
+  (A'_{22})^{T}X'_{22} + X'_{22}A'_{22} = C'_{22} - X'_{21}A'_{12} - (A'_{12})^{T}(X'_{21})^{T}
+\]
+\begin{itemize}
+  \item isti problem manjeg reda \;$\Rightarrow$\; ponavljamo
+  \item $X'_{11}$ reda 2 ima samo 3 nepoznanice \;$\Rightarrow$\; sustav reda 3 umjesto 4
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Složenost, memorija i stabilnost}
+\naslov{Broj množenja (gornja procjena)}
+\[
+  (2 + 4\sigma)(m^3 + n^3) + \tfrac{5}{2}(mn^2 + nm^2)
+  \qquad\text{simetrično: }(2 + 4\sigma)n^3 + \tfrac{7}{2}n^3
+\]
+\begin{itemize}
+  \item $\sigma$ = prosječan broj QR koraka da poddijagonalni element postane zanemariv
+  \item dominira svođenje na Schurovu formu
+  \item usporedba: izravno $\sim (mn)^3$, ovdje $\sim m^3 + n^3$
+\end{itemize}
+
+\naslov{Memorija i stabilnost}
+\vspace{-2pt}
+\begin{itemize}
+  \item memorija: $2m^2 + 2n^2 + mn$ (opći), \;$3n^2$ (simetrični); $X'$ se upisuje na mjesto $C'$
+  \item rezidual $C - AX - XB$ je malen u odnosu na $\max(\|A\|,\|B\|)\,\|X\|$
+\end{itemize}
+\end{frame}
+
+\section{Implementacija}
+
+\begin{frame}[fragile]{Implementacija u Juliji}
+\begin{columns}[T,onlytextwidth]
+\column{0.5\textwidth}
+\small
+\begin{tabular}{@{}ll@{}}
+\toprule
+datoteka & FORTRAN \\
+\midrule
+\texttt{hessenberg.jl} & \texttt{HSHLDR}, \texttt{BCKMLT} \\
+\texttt{schur.jl}      & \texttt{SCHUR} \\
+\texttt{smallsolve.jl} & \texttt{SYSSLV} \\
+\texttt{sylvester.jl}  & \texttt{AXPXB}, \texttt{SHRSLV} \\
+\texttt{lyapunov.jl}   & \texttt{ATXPXA}, \texttt{SYMSLV} \\
+\bottomrule
+\end{tabular}
+
+\vspace{8pt}
+\begin{Verbatim}[fontsize=\footnotesize]
+X = bartels_stewart(A, B, C)
+X = lyapunov_bs(A, C)
+\end{Verbatim}
+
+\column{0.47\textwidth}
+\naslov{Implementirani algoritmi:}
+\begin{itemize}\small
+  \item Householder i QR algoritam (bez ugrađenog \texttt{schur})
+  \item donja forma od $A$ preko $A^{T}$, kao u radu
+  \item kriterij zanemarivosti iz rada, $\varepsilon$ = strojna preciznost
+  \item realni blokovi $2\times2$ rastavljaju se rotacijom
+  \item mali sustavi: LU s pivotiranjem (\texttt{\textbackslash})
+\end{itemize}
+\end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{Implementacija u Juliji}
+\begin{Verbatim}[fontsize=\small,frame=single,framesep=3mm]
+for jl in rB, ik in rA            # stupci blokova, u svakom odozgo prema dolje
+    above = 1:first(ik)-1         # blokovi iznad (već izračunati)
+    left  = 1:first(jl)-1         # blokovi lijevo (već izračunati)
+    D = Y[ik, jl] - Al[ik, above] * Y[above, jl] - Y[ik, left] * Bu[left, jl]
+    Y[ik, jl] = solve_small_sylvester(Al[ik, ik], Bu[jl, jl], D)
+end
+\end{Verbatim}
+\begin{itemize}
+  \item \texttt{Al[ik, above] * Y[above, jl]} \;=\; $\sum_{j<k} A'_{kj}X'_{jl}$ \;(jedan umnožak umjesto petlje)
+  \item \texttt{Y[ik, left] * Bu[left, jl]} \;=\; $\sum_{i<l} X'_{ki}B'_{il}$
+  \item rješenje se upisuje na mjesto $C'$ (\texttt{Y}), kao u radu
+\end{itemize}
+\end{frame}
+
+
+\section{Rezultati}
+
+\begin{frame}{Točnost i brzina}
+\centering
+\includegraphics[width=0.8\textwidth]{05_tocnost_i_brzina.png}
+
+\raggedright\small
+\begin{itemize}
+  \item relativni rezidual $\dfrac{\|AX + XB - C\|_F}{(\|A\|_F + \|B\|_F)\|X\|_F} \approx 10^{-16}$, isto kao LAPACK
+  \item rješenja se od LAPACK-ovih razlikuju samo za greške zaokruživanja ($10^{-15}$–$10^{-12}$)
+  \item naša verzija je nekoliko puta sporija: LAPACK koristi blok-algoritme i optimizirani BLAS
+\end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{Isto s gotovim funkcijama}
+\begin{columns}[T,onlytextwidth]
+\column{0.55\textwidth}
+\begin{Verbatim}[fontsize=\footnotesize,frame=single]
+FA = schur(A); FB = schur(B)       # 1.
+Cp = FA.Z' * C * FB.Z              # 2.
+Y, s = LAPACK.trsyl!('N', 'N',     # 3.
+                     FA.T, FB.T, Cp)
+X = FA.Z * (Y / s) * FB.Z'         # 4.
+\end{Verbatim}
+\begin{itemize}\small
+  \item \texttt{schur} $\to$ LAPACK \texttt{dgees} (Householder + QR)
+  \item \texttt{trsyl!} $\to$ LAPACK \texttt{dtrsyl} (blok-supstitucija)
+\end{itemize}
+
+\column{0.42\textwidth}
+\small
+\begin{tabular}{@{}rcc@{}}
+\toprule
+$N$ & naša–gotova & gotova–\texttt{sylvester} \\
+\midrule
+ 10 & $9{,}7\cdot10^{-15}$ & $0$ \\
+ 50 & $4{,}1\cdot10^{-14}$ & $0$ \\
+200 & $6{,}0\cdot10^{-13}$ & $0$ \\
+\bottomrule
+\end{tabular}
+
+\vspace{8pt}
+Razlika prema \texttt{sylvester} je točno 0 - ugrađena funkcija iznutra radi upravo Bartels–Stewartov algoritam.
+\end{columns}
+\end{frame}
+
+\begin{frame}{Primjena 1: diskretna Poissonova jednadžba}
+\small
+Shema s 5 točaka
+\vspace{5pt}
+\[
+-\Delta u = f\: na\: [0,2]\times[0,1]
+\]
+Korak h:
+\vspace{5pt}
+\[
+  \frac{2u_{ij} - u_{i\pm1,j}}{h^2} + \frac{2u_{ij} - u_{i,j\pm1}}{h^2} = f_{ij}
+\]
+U matričnom obliku:
+\vspace{5pt}
+\[
+  \underbrace{\tfrac{1}{h^2}T_m}_{A}\,U + U\,\underbrace{\tfrac{1}{h^2}T_n}_{B} = F,
+  \quad T_k = \operatorname{tridiag}(-1,2,-1)
+\]
+\begin{itemize}
+  \item sv.\ vrijednosti od $T_k$ su pozitivne \;$\Rightarrow$\; $\alpha_i + \beta_j > 0$
+  \item izmjereni red konvergencije: 2,05; 1,98; 2,00; 2,00 (očekivano 2)
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Primjena 1: diskretna Poissonova jednadžba}
+
+\small
+\begin{center}
+\begin{tabular}{@{}rccc@{}}
+\toprule
+nepoznanica & B–S & izravno & matrica \\
+\midrule
+ 465 & 0,0013 s & 0,0022 s &  1,6 MB \\
+ 820 & 0,0034 s & 0,0060 s &  5,1 MB \\
+1830 & 0,0077 s & 0,0398 s & 25,6 MB \\
+3240 & 0,0129 s & 0,1564 s & 80,1 MB \\
+\bottomrule
+\end{tabular}
+\end{center}
+\vspace{8pt}
+Već od nekoliko stotina nepoznanica Bartels–Stewart je brži; kod 3240 12 puta, bez pohrane matrice reda $mn$.
+    
+\end{frame}
+
+\begin{frame}{Primjena 1: temperatura u ploči}
+\centering
+\includegraphics[width=0.78\textwidth]{primjer1_ploca.png}
+
+\raggedright\small
+$-k\Delta T = q$; lijevi rub $100~^\circ$C, ostali $20~^\circ$C, dva grijača. Mreža $121\times60$
+(7260 nepoznanica): \alert{0,06 s}, rezidual $2{,}2\cdot10^{-16}$. Izravno: matrica od $\approx 420$ MB.
+\end{frame}
+
+\begin{frame}{Primjena 2: vibracije zgrade s 10 katova}
+\begin{columns}[T,onlytextwidth]
+\column{0.5\textwidth}
+\small
+$M\ddot{q} + D\dot{q} + Kq = Fu$; kat 100 t, krutost 100 MN/m, 2\,\% prigušenja $\Rightarrow$ $\dot{x} = Ax + Bu$, $y = Cx$
+
+\naslov{Gramijani = Ljapunovljeve jednadžbe}
+\[
+  A^{T}Q + QA = -C^{T}C, \qquad AP + PA^{T} = -BB^{T}
+\]
+\column{0.47\textwidth}
+\small
+\begin{itemize}
+  \item osnovni period: $1{,}33$ s
+  \item energija $\int_0^\infty y^2\,dt = x_0^{T}Qx_0$:\\
+        simulacija se slaže na \alert{$2\cdot10^{-10}$}
+  \item $\|G\|_{\mathcal{H}_2}^2 = \tr(CPC^{T}) = \tr(B^{T}QB)$: \\ razlika $3\cdot10^{-13}$
+  \item bez prigušenja: $\lambda_i + \lambda_j = 0$ $\Rightarrow$ nema jedinstvenog rješenja
+\end{itemize}
+\end{columns}
+
+\centering
+\includegraphics[width=0.8\textwidth]{primjer2_zgrada.png}
+\end{frame}
+
+\section{Zaključak}
+
+\begin{frame}{Zaključak}
+\begin{itemize}
+  \item \textbf{Ideja:} realna Schurova forma umjesto dijagonalizacije \\
+  \item \textbf{Cijena:} $\mathcal{O}(m^3 + n^3)$ umjesto $\mathcal{O}\bigl((mn)^3\bigr)$
+  \item \textbf{Implementacija u Juliji:} cijeli algoritam, uključujući Householder i QR
+  \item \textbf{Točnost:} rezidual $\approx 10^{-16}$, isto kao LAPACK
+\end{itemize}
+\end{frame}
+
+\begin{frame}[standout]
+Hvala na pažnji!\\[10pt]
+{\normalsize Pitanja?}
+\end{frame}
+
+\begin{frame}{Literatura}
+\small
+\begin{enumerate}
+  \item R.\,H. Bartels, G.\,W. Stewart. Algorithm 432: Solution of the matrix equation $AX + XB = C$.
+        \emph{Communications of the ACM} 15(9):820--826, 1972.
+  \item G.\,H. Golub, C.\,F. Van Loan. \emph{Matrix Computations}, 4.~izd. Johns Hopkins University Press, 2013.
+  \item N.\,J. Higham. \emph{Accuracy and Stability of Numerical Algorithms}, 2.~izd. SIAM, 2002.
+  \item E. Anderson i sur. \emph{LAPACK Users' Guide}, 3.~izd. SIAM, 1999.
+  \item G.\,H. Golub, S. Nash, C.\,F. Van Loan. A Hessenberg–Schur method for the problem $AX + XB = C$.
+        \emph{IEEE Trans.\ Automat.\ Control} 24(6):909--913, 1979.
+  \item R.\,J. LeVeque. \emph{Finite Difference Methods for Ordinary and Partial Differential Equations}. SIAM, 2007.
+  \item A.\,C. Antoulas. \emph{Approximation of Large-Scale Dynamical Systems}. SIAM, 2005.
+  \item A.\,K. Chopra. \emph{Dynamics of Structures}, 4.~izd. Prentice Hall, 2012.
+\end{enumerate}
+\end{frame}
+
+\end{document}

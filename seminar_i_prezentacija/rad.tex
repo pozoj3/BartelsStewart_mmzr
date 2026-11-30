@@ -1,0 +1,800 @@
+
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[provide=*,croatian]{babel}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage[a4paper,margin=2.5cm]{geometry}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{caption}
+\usepackage{float}
+\usepackage{microtype}
+\usepackage{fancyvrb}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage[hidelinks]{hyperref}
+\graphicspath{{slike/}}
+\captionsetup{font=small,labelfont=bf}
+\setlength{\emergencystretch}{2em}
+
+\newtheorem{teorem}{Teorem}
+\theoremstyle{remark}
+\newtheorem*{napomena}{Napomena}
+
+\floatname{algorithm}{Algoritam}
+\algrenewcommand\algorithmicrequire{\textbf{Ulaz:}}
+\algrenewcommand\algorithmicensure{\textbf{Izlaz:}}
+\algrenewcommand\algorithmicfor{\textbf{za}}
+\algrenewcommand\algorithmicdo{\textbf{radi}}
+\algrenewcommand\algorithmicend{\textbf{kraj}}
+
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\vecop}{\operatorname{vec}}
+\newcommand{\tr}{\operatorname{tr}}
+\DeclareMathOperator{\diag}{diag}
+
+\title{
+\vspace{4cm}
+\textbf{Bartels–Stewartov algoritam\\za Sylvesterovu jednadžbu}\\[6pt]
+ \large Seminarski rad}
+\author{Marko Golemac \: Petar Grubić \: Ana Pelko}
+\date{prosinac 2026.}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\noindent
+U radu se obrađuje Bartels–Stewartov algoritam za rješavanje matrične
+jednadžbe $AX + XB = C$ (Sylvesterove jednadžbe) i njezina simetričnog
+slučaja $A^{T}X + XA = C$ (Ljapunovljeve jednadžbe). Algoritam matrice $A$ i
+$B$ ortogonalnim transformacijama svodi na realnu Schurovu formu, nakon čega
+se transformirana jednadžba rješava blok-supstitucijom kroz niz malih
+linearnih sustava reda najviše četiri. Za razliku od izravnog rješavanja
+sustava s $mn$ nepoznanica, koje zahtijeva $\mathcal{O}\bigl((mn)^3\bigr)$
+operacija, algoritam treba $\mathcal{O}(m^3 + n^3)$ operacija i koristi samo
+ortogonalne transformacije. Algoritam je u cijelosti implementiran u
+programskom jeziku Julia, uključujući svođenje na Hessenbergovu formu i QR
+algoritam. Implementacija je provjerena testovima i usporedbom s
+bibliotekom LAPACK. Relativni rezidual je reda $10^{-16}$, a rješenja se
+podudaraju s rješenjima ugrađenih funkcija. Navedeni su i primjeri praktičnih primjena algoritma u stvarnim problemima.
+\end{abstract}
+
+\newpage
+\tableofcontents
+\newpage
+
+
+\section{Uvod}
+\label{sec:uvod}
+
+Linearne matrične jednadžbe oblika
+\begin{equation}
+ AX + XB = C
+ \label{eq:sylvester}
+\end{equation}
+pojavljuju se u mnogim područjima primijenjene matematike. Bartels i Stewart
+\cite{bartels1972} kao primjenu navode izravno rješavanje diskretizirane
+Poissonove jednadžbe na pravokutniku. Poseban slučaj
+\begin{equation}
+ A^{T}X + XA = C, \qquad C = C^{T},
+ \label{eq:ljapunov}
+\end{equation}
+poznat kao Ljapunovljeva jednadžba, ima središnju ulogu u teoriji upravljanja:
+njegovim se rješenjima ispituje stabilnost linearnih sustava i računaju
+gramijani upravljivosti i osmotrivosti.
+
+Jednadžba \eqref{eq:sylvester} je linearna po nepoznanici $X$, pa se može
+zapisati kao linearni sustav s $mn$ nepoznanica. Takav je pristup, međutim,
+preskup već za matrice umjerene veličine. Druge predložene metode koje
+rješenje grade iz svojstvenih vektora matrica $A$ i $B$ jeftinije su, ali
+numerički nestabilne. Bartels i Stewart su 1972.~godine objavili algoritam
+koji problem rješava u $\mathcal{O}(m^3 + n^3)$ operacija koristeći samo
+ortogonalne transformacije \cite{bartels1972}. Taj je algoritam i danas
+standardna metoda za guste matrice: na njemu se temelje rutine biblioteke
+LAPACK i funkcije \texttt{sylvester} i \texttt{lyap} u
+programskom jeziku Julia.
+
+Cilj rada je opisati problem i Bartels–Stewartovu metodu, implementirati je u
+Juliji bez oslanjanja na gotove rutine za Schurovu formu te provjeriti njezinu
+ispravnost, točnost i brzinu. U odjeljku~\ref{sec:problem} opisan je problem
+i uvjet jedinstvenosti rješenja, a u odjeljku~\ref{sec:metoda} sama metoda.
+Odjeljak~\ref{sec:implementacija} opisuje implementaciju, a
+odjeljak~\ref{sec:rezultati} rezultate testiranja i dvije primjene.
+
+
+\section{Opis problema}
+\label{sec:problem}
+
+\subsection{Sylvesterova i Ljapunovljeva jednadžba}
+
+Neka su zadane realne matrice $A \in \R^{m\times m}$, $B \in \R^{n\times n}$ i
+$C \in \R^{m\times n}$. Traži se matrica $X \in \R^{m\times n}$ koja
+zadovoljava jednadžbu \eqref{eq:sylvester}. Nepoznanicu $X$ matrica $A$ množi
+slijeva, a matrica $B$ zdesna pa jednadžbu nije moguće riješiti jednostavnim algebarskim preuređivanjem u eksplicitni oblik.
+
+U simetričnom slučaju \eqref{eq:ljapunov} na mjestu matrice $B$ stoji $A$, a na
+mjestu matrice $A$ stoji $A^{T}$. Ako je rješenje jedinstveno, ono je i samo
+simetrično: transponiranjem jednadžbe vidi se da i $X^{T}$ zadovoljava
+\eqref{eq:ljapunov}.
+
+\subsection{Postojanje i jedinstvenost rješenja}
+
+Operator $\vecop$ slaže stupce matrice jedan ispod drugoga u jedan vektor. Uz
+identitet $\vecop(AXB) = (B^{T} \otimes A)\vecop(X)$, gdje je $\otimes$
+Kroneckerov produkt, jednadžba \eqref{eq:sylvester} postaje linearni sustav
+\begin{equation}
+ \bigl(I_n \otimes A + B^{T} \otimes I_m\bigr)\,\vecop(X) = \vecop(C)
+ \label{eq:kronecker}
+\end{equation}
+reda $mn$. Neka su $\alpha_1, \dots, \alpha_m$ svojstvene vrijednosti matrice
+$A$, a $\beta_1, \dots, \beta_n$ svojstvene vrijednosti matrice $B$.
+Svojstvene vrijednosti matrice sustava \eqref{eq:kronecker} su upravo svi
+zbrojevi $\alpha_i + \beta_j$ \cite{golub2013}. Odatle slijedi
+poznati rezultat, koji Bartels i Stewart navode kao polazište svoga rada.
+
+\begin{teorem}
+\label{tm:jedinstvenost}
+Jednadžba $AX + XB = C$ ima jedinstveno rješenje za svaku desnu stranu $C$ ako
+i samo ako je
+\begin{equation}
+ \alpha_i + \beta_j \neq 0 \qquad \text{za sve } i = 1,\dots,m,\; j = 1,\dots,n .
+ \label{eq:uvjet}
+\end{equation}
+\end{teorem}
+
+Za Ljapunovljevu jednadžbu \eqref{eq:ljapunov} uvjet glasi
+$\alpha_i + \alpha_j \neq 0$ za sve $i, j$. Uvjet je ispunjen, na primjer, kad
+sve svojstvene vrijednosti matrice $A$ imaju negativan realni dio.
+
+Sustav \eqref{eq:kronecker} može se riješiti Gaussovom eliminacijom, ali to
+zahtijeva približno $\tfrac{2}{3}(mn)^3$ operacija i $(mn)^2$ memorijskih
+mjesta. Za $m = n = 100$ to je reda $10^{12}$ operacija i matrica od 800~MB,
+pa je takav pristup neupotrebljiv već za umjerene dimenzije.
+
+\subsection{Metoda svojstvenih vektora}
+
+Ako su $A$ i $B$ dijagonalizabilne, $A = P\Lambda P^{-1}$ i
+$B = QMQ^{-1}$, supstitucijom $Y = P^{-1}XQ$ jednadžba prelazi u
+$\Lambda Y + YM = P^{-1}CQ$, čije se rješenje dobiva dijeljenjem po elementima:
+\begin{equation}
+ y_{ij} = \frac{(P^{-1}CQ)_{ij}}{\alpha_i + \beta_j}.
+\end{equation}
+Bartels i Stewart upozoravaju da je takav postupak numerički nestabilan kad je
+svojstveni sustav loše uvjetovan \cite{bartels1972}. Kad su svojstveni vektori
+gotovo linearno zavisni, matrice $P$ i $Q$ su gotovo singularne, pa računanje
+s $P^{-1}$ i $Q^{-1}$ jako pojačava greške zaokruživanja. Osim toga,
+nedijagonalizabilne matrice nemaju potpun skup svojstvenih vektora. Ideja
+Bartels–Stewartove metode je zamijeniti dijagonalizaciju Schurovom
+dekompozicijom, koja koristi samo ortogonalne matrice.
+
+
+\section{Bartels–Stewartova metoda}
+\label{sec:metoda}
+
+\subsection{Realna Schurova forma}
+
+\begin{teorem}[realna Schurova forma \cite{golub2013}]
+\label{tm:schur}
+Za svaku matricu $A \in \R^{n\times n}$ postoji ortogonalna matrica
+$U \in \R^{n\times n}$ takva da je
+\begin{equation}
+ U^{T}AU = T =
+ \begin{bmatrix}
+ T_{11} & T_{12} & \cdots & T_{1p} \\
+ & T_{22} & \cdots & T_{2p} \\
+ & & \ddots & \vdots \\
+ 0 & & & T_{pp}
+ \end{bmatrix},
+\end{equation}
+gdje je svaki dijagonalni blok $T_{kk}$ reda $1$ ili $2$. Blokovi reda $1$
+sadrže realne svojstvene vrijednosti matrice $A$, a blokovi reda $2$ parove
+kompleksno konjugiranih svojstvenih vrijednosti matrice $A$.
+\end{teorem}
+
+Matricu $T$ zovemo \emph{gornjom realnom Schurovom formom}. Ona je
+\emph{kvazi-gornjetrokutasta}. Blokovi reda $2$ potrebni su zato što se par
+kompleksno konjugiranih svojstvenih vrijednosti ne može razdvojiti bez prelaska
+u kompleksnu aritmetiku. \emph{Donja realna Schurova forma} ima nule iznad
+dijagonalnih blokova. Dobiva se tako da se izračuna gornja forma matrice
+$A^{T}$, dakle $A^{T} = UTU^{T}$, i transponira: tada je $U^{T}AU = T^{T}$, s
+istom ortogonalnom matricom $U$.
+
+Za razliku od dijagonalizacije, Schurova forma postoji za svaku matricu, a
+ortogonalne matrice imaju spektralnu uvjetovanost jednaku $1$, pa ne pojačavaju
+greške zaokruživanja.
+
+\subsection{Računanje Schurove forme}
+\label{sec:racunanje-schur}
+
+Schurova forma računa se u dva koraka \cite{bartels1972,golub2013}.
+
+\paragraph{Hessenbergova forma.} Matrica se najprije Householderovim
+refleksijama $P = I - 2vv^{T}$, $\|v\|_2 = 1$, svodi na gornju Hessenbergovu
+formu $H = Q^{T}AQ$, koja ima nule ispod prve poddijagonale. U $k$-tom koraku
+refleksija poništava elemente $h_{k+2,k}, \dots, h_{n,k}$ i primjenjuje se s
+obje strane, tako da se svojstvene vrijednosti ne mijenjaju. Za to je potreban
+konačan broj koraka ($n-2$).
+
+\paragraph{QR algoritam.} Hessenbergova matrica zatim se QR algoritmom s
+Francisovim dvostrukim pomakom iterativno svodi na kvazi-trokutastu formu.
+Jedan Francisov korak ekvivalentan je dvama QR koracima s pomacima
+$\mu_1, \mu_2$, svojstvenim vrijednostima donjeg desnog bloka $2\times2$, ali
+se provodi u realnoj aritmetici, tojest koriste se samo zbroj $s = \mu_1 + \mu_2$ i
+umnožak $t = \mu_1\mu_2$. Poddijagonalni elementi pritom teže nuli. Element se,
+kao u radu \cite{bartels1972}, smatra zanemarivim ako je
+\begin{equation}
+ |h_{i,i-1}| \le \varepsilon \, \|H\|_{\infty},
+ \label{eq:zanemariv}
+\end{equation}
+gdje je $\varepsilon$ zadana tolerancija. Tada se on postavi na nulu i problem
+se raspada na dva manja. Kad se izdvoji blok reda $1$ ili $2$, on je gotov.
+Sve se transformacije akumuliraju u ortogonalnoj matrici $U$.
+
+\subsection{Transformacija problema}
+
+Neka je $A' = U^{T}AU$ donja, a $B' = V^{T}BV$ gornja realna Schurova forma.
+Pomnožimo li \eqref{eq:sylvester} slijeva s $U^{T}$ i zdesna s $V$ te
+iskoristimo $UU^{T} = I$ i $VV^{T} = I$, dobivamo
+\begin{equation}
+ \underbrace{U^{T}AU}_{A'}\,\underbrace{U^{T}XV}_{X'}
+ + \underbrace{U^{T}XV}_{X'}\,\underbrace{V^{T}BV}_{B'}
+ = \underbrace{U^{T}CV}_{C'} .
+ \label{eq:transformirana}
+\end{equation}
+Transformirana jednadžba $A'X' + X'B' = C'$ ekvivalentna je polaznoj, a
+rješenje polazne jednadžbe je $X = UX'V^{T}$. Metoda se, dakle, sastoji od
+četiri koraka:
+\begin{enumerate}
+ \item svesti $A$ na donju, a $B$ na gornju realnu Schurovu formu;
+ \item izračunati $C' = U^{T}CV$;
+ \item riješiti $A'X' + X'B' = C'$;
+ \item izračunati $X = UX'V^{T}$.
+\end{enumerate}
+
+\subsection{Blok-supstitucija}
+\label{sec:supstitucija}
+
+Matrice $C'$ i $X'$ podijele se na blokove koji odgovaraju dijagonalnim
+blokovima matrica $A'$ (blokovi redaka $k = 1,\dots,p$) i $B'$ (blokovi
+stupaca $l = 1,\dots,q$). Kako je $A'$ donja, u retku blokova $k$ različiti su
+od nule samo blokovi $A'_{kj}$ s $j \le k$. Kako je $B'$ gornja, u stupcu
+blokova $l$ različiti su od nule samo blokovi $B'_{il}$ s $i \le l$. Za blok
+$X'_{kl}$ jednadžba \eqref{eq:transformirana} zato glasi
+\begin{equation}
+ A'_{kk}X'_{kl} + X'_{kl}B'_{ll}
+ = C'_{kl} - \sum_{j=1}^{k-1} A'_{kj}X'_{jl} - \sum_{i=1}^{l-1} X'_{ki}B'_{il} .
+ \label{eq:blok}
+\end{equation}
+Desna strana sadrži samo blokove iznad bloka $X'_{kl}$ u istom stupcu i
+blokove lijevo od njega u istom retku. Ako se blokovi računaju redom
+\begin{equation}
+ X'_{11},\, X'_{21},\, \dots,\, X'_{p1},\, X'_{12},\, X'_{22},\, \dots,\, X'_{pq},
+\end{equation}
+dakle stupac po stupac i u svakom stupcu odozgo prema dolje, svi su oni u
+trenutku računanja već poznati. To je blok-verzija supstitucije unaprijed.
+
+Jednadžba \eqref{eq:blok} opet je Sylvesterova, ali s matricama $A'_{kk}$ i
+$B'_{ll}$ reda najviše $2$. Uz $D_{kl}$ kao oznaku desne strane, vektorizacijom
+se dobiva linearni sustav
+\begin{equation}
+ \bigl(I \otimes A'_{kk} + (B'_{ll})^{T} \otimes I\bigr)\vecop(X'_{kl})
+ = \vecop(D_{kl})
+ \label{eq:mali}
+\end{equation}
+reda najviše $4$. Bartels i Stewart takve sustave rješavaju Croutovom
+redukcijom, a izračunati blok $X'_{kl}$ upisuju na mjesto bloka $C'_{kl}$, pa
+dodatna memorija nije potrebna. Kad su oba bloka reda $1$, sustav se svodi na
+$x = d/(a + b)$, gdje su $a$ i $b$ svojstvene vrijednosti matrica $A$ i $B$.
+Tu se izravno vidi uloga uvjeta \eqref{eq:uvjet}.
+
+Cijela metoda sažeta je u algoritmu~\ref{alg:bs}.
+
+\begin{algorithm}[htbp]
+\caption{Bartels–Stewartov algoritam za $AX + XB = C$}
+\label{alg:bs}
+\begin{algorithmic}[1]
+\Require $A \in \R^{m\times m}$, $B \in \R^{n\times n}$, $C \in \R^{m\times n}$
+\Ensure $X$ takav da je $AX + XB = C$
+\State $A' \gets U^{T}AU$ \Comment{donja realna Schurova forma; blokovi redaka $1,\dots,p$}
+\State $B' \gets V^{T}BV$ \Comment{gornja realna Schurova forma; blokovi stupaca $1,\dots,q$}
+\State $Y \gets U^{T}CV$
+\For{$l = 1, \dots, q$}
+ \For{$k = 1, \dots, p$}
+ \State $D \gets Y_{kl} - \sum_{j<k} A'_{kj}Y_{jl} - \sum_{i<l} Y_{ki}B'_{il}$
+ \State $Y_{kl} \gets$ rješenje sustava $A'_{kk}Z + ZB'_{ll} = D$ \Comment{red $\le 4$}
+ \EndFor
+\EndFor
+\State \Return $X = UYV^{T}$
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Simetrični slučaj}
+
+Za jednadžbu $A^{T}X + XA = C$ dovoljna je jedna Schurova redukcija. Neka je
+$A' = U^{T}AU$ gornja realna Schurova forma. Tada je
+$U^{T}A^{T}U = (A')^{T}$ donja forma matrice $A^{T}$, s istom matricom $U$, pa
+uz $C' = U^{T}CU$ i $X' = U^{T}XU$ transformirana jednadžba glasi
+\begin{equation}
+ (A')^{T}X' + X'A' = C' .
+\end{equation}
+Rješenje $X'$ je simetrično, pa je $X'_{lk} = (X'_{kl})^{T}$. Bartels i
+Stewart matrice dijele na blokove
+\begin{equation}
+ A' = \begin{bmatrix} A'_{11} & A'_{12} \\ 0 & A'_{22} \end{bmatrix}, \quad
+ X' = \begin{bmatrix} X'_{11} & (X'_{21})^{T} \\ X'_{21} & X'_{22} \end{bmatrix}, \quad
+ C' = \begin{bmatrix} C'_{11} & (C'_{21})^{T} \\ C'_{21} & C'_{22} \end{bmatrix},
+\end{equation}
+gdje je $A'_{11}$ reda najviše $2$, i pokazuju da $X'_{22}$ zadovoljava
+jednadžbu istog oblika, ali manjeg reda:
+\begin{equation}
+ (A'_{22})^{T}X'_{22} + X'_{22}A'_{22}
+ = C'_{22} - X'_{21}A'_{12} - (A'_{12})^{T}(X'_{21})^{T} .
+\end{equation}
+Kad su izračunati $X'_{11}$ i $X'_{21}$, postupak se ponavlja na manjem
+problemu. Blok $X'_{11}$ zadovoljava malu simetričnu jednadžbu; za
+$A'_{11}$ reda $2$ rješenje ima samo tri različita elementa, pa se rješava
+sustav reda $3$ umjesto $4$.
+
+\subsection{Složenost, memorija i stabilnost}
+
+Bartels i Stewart \cite{bartels1972} daju sljedeću gornju procjenu broja
+množenja za opći problem:
+\begin{equation}
+ (2 + 4\sigma)(m^3 + n^3) + \tfrac{5}{2}(mn^2 + nm^2),
+ \label{eq:slozenost}
+\end{equation}
+gdje je $\sigma$ prosječan broj QR koraka potreban da poddijagonalni element
+postane zanemariv. Za simetrični problem procjena je
+$(2 + 4\sigma)n^3 + \tfrac{7}{2}n^3$. Prvi član, cijena svođenja na Schurovu
+formu, u praksi dominira. Potrebna memorija je $2m^2 + 2n^2 + mn$ mjesta za
+opći, odnosno $3n^2$ za simetrični problem.
+
+O stabilnosti autori navode da je rezidual $C - AX - XB$ malen u odnosu na
+veći od brojeva $\|A\|\|X\|$ i $\|B\|\|X\|$. Jači rezultat, da je izračunato
+rješenje točno rješenje malo poremećenog problema
+$(A+E)X + X(B+F) = C + G$, nisu uspjeli dokazati. Kasnija analiza
+ pokazala je da metoda daje mali rezidual, ali općenito nije
+povratno stabilna u strogom smislu, jer poremećaj koji objašnjava izračunato
+rješenje ne mora imati strukturu Sylvesterove jednadžbe.
+
+
+\section{Implementacija u Juliji}
+\label{sec:implementacija}
+
+\subsection{Struktura paketa}
+
+Algoritam je implementiran kao paket \texttt{BartelsStewart} u programskom
+jeziku Julia . Svi koraci, uključujući Householderovo
+svođenje i QR algoritam, napisani su samostalno; iz standardne biblioteke
+koriste se samo osnovne operacije s matricama i rješavanje malih linearnih
+sustava. Struktura paketa prikazana je u
+tablici~\ref{tab:struktura}, uz odgovarajuće potprograme iz originalnog
+Fortran kôda \cite{bartels1972}.
+
+\begin{table}[htbp]
+\centering
+\caption{Datoteke paketa i odgovarajući potprogrami iz rada \cite{bartels1972}.}
+\label{tab:struktura}
+\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+Datoteka & Sadržaj & Potprogram u radu \\
+\midrule
+\texttt{hessenberg.jl} & Householderove refleksije, Hessenbergova forma & \texttt{HSHLDR}, \texttt{BCKMLT} \\
+\texttt{schur.jl} & QR algoritam s Francisovim korakom & \texttt{SCHUR} \\
+\texttt{smallsolve.jl} & mali sustavi za blokove reda 1 i 2 & \texttt{SYSSLV} \\
+\texttt{sylvester.jl} & $AX + XB = C$, funkcija \texttt{bartels\_stewart} & \texttt{AXPXB}, \texttt{SHRSLV} \\
+\texttt{lyapunov.jl} & $A^{T}X + XA = C$, funkcija \texttt{lyapunov\_bs} & \texttt{ATXPXA}, \texttt{SYMSLV} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Glavne odluke u implementaciji}
+
+\begin{itemize}
+ \item \textbf{Donja forma matrice $A$} dobiva se kao transponirana gornja
+ forma matrice $A^{T}$, kao u radu. Blokovi rješenja zato se računaju
+ točno redom $X'_{11}, X'_{21}, \dots$ opisanim u
+ odjeljku~\ref{sec:supstitucija}.
+ \item \textbf{Kriterij zanemarivosti} \eqref{eq:zanemariv} je onaj iz rada,
+ uz $\varepsilon$ jednak strojnoj preciznosti
+ ($\approx 2{,}2\cdot10^{-16}$). Zanemarivi elementi postavljaju se na
+ točnu nulu, pa se dijagonalni blokovi pouzdano prepoznaju po
+ elementima različitima od nule.
+ \item \textbf{Blokovi reda $2$ s realnim svojstvenim vrijednostima}, koje QR
+ algoritam ponekad ostavi zajedno, dodatno se Givensovom rotacijom
+ svode na dva bloka reda $1$. Tako blok reda $2$ uvijek odgovara paru
+ kompleksno konjugiranih svojstvenih vrijednosti, kao u
+ teoremu~\ref{tm:schur}.
+ \item \textbf{Ako QR algoritam zapne}, svakih deset koraka koristi se
+ izvanredni pomak. Ako blok ni nakon $100$ koraka ne konvergira,
+ javlja se greška.
+ \item \textbf{Mali sustavi} \eqref{eq:mali} slažu se Kroneckerovim
+ produktom i rješavaju LU faktorizacijom s djelomičnim pivotiranjem
+ (operator \texttt{\textbackslash}), umjesto Croutovom metodom iz rada.
+ Rješenje se, kao u radu, upisuje na mjesto matrice $C'$.
+ \item \textbf{U simetričnom slučaju} računaju se samo blokovi na dijagonali
+ i ispod nje, a blokovi iznad dijagonale prepisuju se iz simetrije. Za
+ dijagonalni blok reda $2$ rješava se sustav reda $3$.
+\end{itemize}
+
+\subsection{Primjer korištenja}
+
+Središnji dio implementacije, korak 3 algoritma~\ref{alg:bs}, u Juliji glasi
+\begin{Verbatim}[frame=single,framesep=2mm]
+for jl in rB, ik in rA # stupci blokova
+ above = 1:first(ik)-1 # blokovi iznad (već izračunati)
+ left = 1:first(jl)-1 # blokovi lijevo (već izračunati)
+ D = Y[ik, jl] - Al[ik, above] * Y[above, jl] - Y[ik, left] * Bu[left, jl]
+ Y[ik, jl] = solve_small_sylvester(Al[ik, ik], Bu[jl, jl], D)
+end
+\end{Verbatim}
+gdje su \texttt{rA} i \texttt{rB} rasponi indeksa dijagonalnih blokova, a
+\texttt{Al} i \texttt{Bu} donja i gornja Schurova forma. Obje sume iz
+\eqref{eq:blok} računaju se jednim umnoškom: \texttt{Al[ik, above]} su svi
+blokovi $A'_{k1},\dots,A'_{k,k-1}$ jedan do drugoga, a \texttt{Y[above, jl]}
+blokovi $X'_{1l},\dots,X'_{k-1,l}$ jedan ispod drugoga. Korisnik poziva samo
+\begin{Verbatim}[frame=single,framesep=2mm]
+X = bartels_stewart(A, B, C) # AX + XB = C
+X = lyapunov_bs(A, C) # A'X + XA = C
+\end{Verbatim}
+
+
+\section{Rezultati testiranja}
+\label{sec:rezultati}
+
+Svi rezultati dobiveni su u Juliji 1.13.1 na prijenosnom računalu. Kao mjera
+točnosti koristi se relativni rezidual
+\begin{equation}
+ \rho(X) = \frac{\|AX + XB - C\|_F}{\|A\|_F\|X\|_F + \|B\|_F\|X\|_F},
+ \label{eq:rezidual}
+\end{equation}
+dakle upravo veličina za koju Bartels i Stewart tvrde da je mala. Za usporedbu
+se koriste funkcije \texttt{sylvester} i \texttt{lyap} iz standardne
+biblioteke \texttt{LinearAlgebra}, koje se oslanjaju na LAPACK
+.
+
+\subsection{Ispravnost}
+
+Implementacija je provjerena automatskim testovima, koji svi prolaze. Oni
+provjeravaju:
+\begin{itemize}
+ \item male sustave \eqref{eq:mali} za sve kombinacije blokova reda $1$ i $2$;
+ \item Hessenbergovu formu: $Q^{T}Q = I$, $QHQ^{T} = A$ i nule ispod
+ poddijagonale;
+ \item realnu Schurovu formu: ortogonalnost, $UTU^{T} = A$, kvazi-trokutastu
+ strukturu, iste svojstvene vrijednosti kao $A$ i kompleksne svojstvene
+ vrijednosti svakog bloka reda $2$;
+ \item Sylvesterovu jednadžbu za razne dimenzije, uključujući pravokutnu
+ matricu $C$ i matrice s kompleksnim svojstvenim vrijednostima, te
+ podudaranje s funkcijom \texttt{sylvester};
+ \item Ljapunovljevu jednadžbu: mali rezidual, simetričnost rješenja i
+ podudaranje s funkcijom \texttt{lyap};
+ \item javljanje greške u slučaju $\alpha_i + \beta_j = 0$.
+\end{itemize}
+
+Rad algoritma ilustriran je na matricama $A \in \R^{8\times8}$ i
+$B \in \R^{6\times6}$ s unaprijed zadanim svojstvenim vrijednostima. Matrica
+$A$ ima tri para kompleksno konjugiranih i dvije realne svojstvene vrijednosti,
+a $B$ dva para i dvije realne. Slika~\ref{fig:schur} prikazuje polazne matrice i
+izračunate Schurove forme: $A'$ ima blokove reda $2,2,2,1,1$, a $B'$ blokove
+reda $2,2,1,1$, u skladu s teoremom~\ref{tm:schur}. Odstupanja
+$\|U^{T}AU - A'\|$ i $\|V^{T}BV - B'\|$ su reda $10^{-14}$.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.82\textwidth]{01_schurove_forme.png}
+\caption{Polazne matrice $A$ i $B$ te njihove realne Schurove forme
+$A' = U^{T}AU$ (donja) i $B' = V^{T}BV$ (gornja). Boja prikazuje
+$\log_{10}|a_{ij}|$; tamnoljubičasta polja su nule, a crveni okviri dijagonalni
+blokovi.}
+\label{fig:schur}
+\end{figure}
+
+Slika~\ref{fig:redoslijed} prikazuje redoslijed kojim se računa $20$ blokova
+rješenja $X'$ i dobiveno rješenje $X$. Relativni rezidual iznosi
+$2{,}78\cdot10^{-16}$, a razlika prema funkciji \texttt{sylvester} je
+$5{,}7\cdot10^{-14}$. Najmanji zbroj $|\alpha_i + \beta_j|$ iznosi $0{,}3$, pa je
+uvjet \eqref{eq:uvjet} ispunjen.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.88\textwidth]{03_redoslijed_i_rjesenje.png}
+\caption{Lijevo: redoslijed računanja blokova matrice $X'$ (stupac po stupac,
+odozgo prema dolje). Desno: rješenje $X$.}
+\label{fig:redoslijed}
+\end{figure}
+
+\subsection{Točnost i brzina}
+
+Tablica~\ref{tab:brzina} i slika~\ref{fig:brzina} uspoređuju tri načina
+rješavanja za slučajne matrice $A, B, C \in \R^{N\times N}$: našu
+implementaciju, našu implementaciju uz Schurovu formu iz biblioteke LAPACK te
+ugrađenu funkciju \texttt{sylvester}. Za svaku je veličinu prikazano najkraće od tri mjerenja.
+
+\begin{table}[htbp]
+\centering
+\caption{Vrijeme rješavanja (u sekundama) i relativni rezidual naše
+implementacije.}
+\label{tab:brzina}
+\small
+\begin{tabular}{@{}rcccc@{}}
+\toprule
+$N$ & naša implementacija & naša + LAPACK Schur & \texttt{sylvester} & $\rho(X)$ \\
+\midrule
+ 10 & 0,0002 & 0,0001 & 0,0000 & $1{,}7\cdot10^{-16}$ \\
+ 20 & 0,0009 & 0,0003 & 0,0002 & $1{,}3\cdot10^{-16}$ \\
+ 40 & 0,0085 & 0,0014 & 0,0008 & $3{,}2\cdot10^{-16}$ \\
+ 80 & 0,0403 & 0,0088 & 0,0048 & $1{,}5\cdot10^{-16}$ \\
+160 & 0,2672 & 0,0525 & 0,0303 & $2{,}2\cdot10^{-16}$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.95\textwidth]{05_tocnost_i_brzina.png}
+\caption{Lijevo: vrijeme rješavanja u ovisnosti o redu matrica $N$, uz
+referentni pravac $N^3$. Desno: relativni rezidual \eqref{eq:rezidual}; isprekidana
+crta je strojna preciznost.}c
+\label{fig:brzina}
+\end{figure}
+
+Relativni rezidual svih metoda je na razini strojne preciznosti, dakle naša je
+implementacija jednako točna kao LAPACK. Između $N = 80$ i $N = 160$ vrijeme
+naše implementacije poraste $6{,}6$ puta, što odgovara eksponentu približno
+$2{,}7$; za veće $N$ rast se približava teorijskom $N^3$. Naša je
+implementacija nekoliko puta sporija od rutina biblioteke LAPACKc. To je
+očekivano: LAPACK koristi blok-algoritme i optimizirane rutine BLAS razine 3,
+uravnotežuje matricu prije QR algoritma i radi na mjestu, dok naša
+implementacija u svakom koraku stvara privremene matrice.
+
+Isti je algoritam napisan i samo pomoću gotovih funkcija: \texttt{schur} za
+korake 1 i 4 te \texttt{LAPACK.trsyl!}, koja poziva LAPACK-ovu rutinu
+\texttt{dtrsyl}, za korak 3. Tablica~\ref{tab:lapack} uspoređuje rješenja.
+Razlika između te inačice i funkcije \texttt{sylvester} je točno nula, što
+potvrđuje da \texttt{sylvester} iznutra provodi upravo Bartels–Stewartov
+algoritam. Naša se rješenja od njih razlikuju samo na razini grešaka
+zaokruživanja.
+
+\begin{table}[htbp]
+\centering
+\caption{Usporedba s inačicom pomoću gotovih funkcija (\texttt{schur} i
+\texttt{LAPACK.trsyl!}). Razlike su relativne, u Frobeniusovoj normi.}
+\label{tab:lapack}
+\small
+\begin{tabular}{@{}rccccc@{}}
+\toprule
+ & \multicolumn{3}{c}{Sylvester $AX + XB = C$} & \multicolumn{2}{c}{Ljapunov $A^{T}X + XA = C$} \\
+\cmidrule(lr){2-4}\cmidrule(l){5-6}
+$N$ & naša–gotova & gotova–\texttt{sylvester} & vrijeme naša / gotova & naša–gotova & gotova–\texttt{lyap} \\
+\midrule
+ 10 & $9{,}7\cdot10^{-15}$ & $0$ & 0,0003 s / 0,0000 s & $2{,}7\cdot10^{-15}$ & $7{,}4\cdot10^{-15}$ \\
+ 50 & $4{,}1\cdot10^{-14}$ & $0$ & 0,0081 s / 0,0012 s & $1{,}9\cdot10^{-14}$ & $4{,}7\cdot10^{-14}$ \\
+200 & $6{,}0\cdot10^{-13}$ & $0$ & 0,2974 s / 0,0426 s & $9{,}6\cdot10^{-13}$ & $1{,}2\cdot10^{-12}$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Primjena: diskretna Poissonova jednadžba}
+
+\paragraph{Diskretizacija.} Promatramo Poissonovu jednadžbu
+\begin{equation}
+ -\Delta u = -\left(\frac{\partial^2 u}{\partial x^2}
+ + \frac{\partial^2 u}{\partial y^2}\right) = f(x,y)
+ \quad \text{na } \Omega = [0, L_x] \times [0, L_y],
+\end{equation}
+uz Dirichletove rubne uvjete, na pravokutniku $L_x = 2$, $L_y = 1$. Na
+pravilnoj mreži s korakom $h$ i unutarnjim točkama $x_i = ih$,
+$i = 1,\dots,m$, i $y_j = jh$, $j = 1,\dots,n$, shema s pet točaka glasi
+
+\begin{equation}
+ \frac{2u_{ij} - u_{i-1,j} - u_{i+1,j}}{h^2}
+ + \frac{2u_{ij} - u_{i,j-1} - u_{i,j+1}}{h^2} = f_{ij} .
+\end{equation}
+Složimo li vrijednosti $u_{ij}$ u matricu $U \in \R^{m\times n}$, prvi je
+razlomak element $(i,j)$ matrice $T_mU/h^2$, a drugi element $(i,j)$ matrice
+$UT_n/h^2$, gdje je $T_k = \operatorname{tridiag}(-1, 2, -1) \in \R^{k\times k}$.
+Diskretni problem je stoga upravo Sylvesterova jednadžba
+\begin{equation}
+ AU + UB = F, \qquad A = \frac{1}{h^2}T_m, \quad B = \frac{1}{h^2}T_n .
+\end{equation}
+Rubne vrijednosti različite od nule prelaze na desnu stranu: točkama uz rub
+dodaje se $g/h^2$, gdje je $g$ zadana rubna vrijednost. Svojstvene vrijednosti
+matrice $T_k$ su $2 - 2\cos\bigl(j\pi/(k+1)\bigr) > 0$, pa su svi zbrojevi
+$\alpha_i + \beta_j$ pozitivni i rješenje je jedinstveno.
+
+\paragraph{Konvergencija.} Za egzaktno rješenje
+$u(x,y) = \sin(2\pi x/L_x)\sin(\pi y/L_y)$, uz
+$f = \pi^2(4/L_x^2 + 1/L_y^2)\,u$, greška sheme s pet točaka je
+$\mathcal{O}(h^2)$ . Tablica~\ref{tab:poisson} pokazuje da
+procijenjeni red konvergencije iznosi točno $2$, a relativni rezidual
+Sylvesterove jednadžbe ostaje na razini strojne preciznosti.
+
+\begin{table}[htbp]
+\centering
+\caption{Greška diskretizacije za problem s poznatim rješenjem.}
+\label{tab:poisson}
+\small
+\begin{tabular}{@{}rcccc@{}}
+\toprule
+mreža $m \times n$ & $h$ & $\max |U - u|$ & red konvergencije & $\rho(U)$ \\
+\midrule
+ $11 \times 5$ & 0,1667 & $2{,}32\cdot10^{-2}$ & -- & $2{,}8\cdot10^{-16}$ \\
+ $21 \times 10$ & 0,0909 & $6{,}69\cdot10^{-3}$ & 2,05 & $2{,}1\cdot10^{-16}$ \\
+ $41 \times 20$ & 0,0476 & $1{,}86\cdot10^{-3}$ & 1,98 & $3{,}2\cdot10^{-16}$ \\
+ $81 \times 40$ & 0,0244 & $4{,}89\cdot10^{-4}$ & 2,00 & $2{,}4\cdot10^{-16}$ \\
+$161 \times 80$ & 0,0123 & $1{,}25\cdot10^{-4}$ & 2,00 & $2{,}5\cdot10^{-16}$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Usporedba s izravnim rješavanjem.} Desna strana
+slike~\ref{fig:poisson} uspoređuje Bartels–Stewartov algoritam s izravnim
+rješavanjem sustava \eqref{eq:kronecker} Gaussovom eliminacijom. Za vrlo male
+probleme izravno rješavanje je brže, ali već od nekoliko stotina nepoznanica
+(u našim mjerenjima od $465$) Bartels–Stewartov algoritam je brži. Za $3240$ nepoznanica on treba
+$0{,}013$~s, a izravno rješavanje $0{,}156$~s, dakle dvanaest puta više, uz
+matricu sustava od $80$~MB. Rješenja se razlikuju najviše za
+$1{,}9\cdot10^{-15}$.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.95\textwidth]{primjer1_konvergencija.png}
+\caption{Lijevo: greška diskretizacije u ovisnosti o koraku $h$, uz
+referentni pravac $h^2$. Desno: vrijeme rješavanja Bartels–Stewartovim
+algoritmom i izravnim rješavanjem sustava reda $mn$.}
+\label{fig:poisson}
+\end{figure}
+
+\paragraph{Temperatura u ploči.} Stacionarna raspodjela temperature $T$ u
+tankoj ploči zadovoljava $-k\Delta T = q$, gdje je $k$ toplinska vodljivost, a
+$q$ gustoća izvora topline. Promatramo ploču dimenzija
+$2~\text{m} \times 1~\text{m}$ čiji se lijevi rub drži na $100~^\circ$C, a
+ostali rubovi na $20~^\circ$C. U ploči su dva grijača, opisana Gaussovim
+funkcijama sa središtima u $(0{,}6;\,0{,}5)$~m i $(1{,}5;\,0{,}35)$~m.
+Na mreži $121 \times 60$, dakle sa $7260$ nepoznanica, rješenje je izračunato
+za $0{,}06$~s, uz relativni rezidual $2{,}2\cdot10^{-16}$. Izravno rješavanje
+zahtijevalo bi matricu sustava od približno $420$~MB. Temperature na grijačima iznose
+$87{,}1~^\circ$C i $52{,}6~^\circ$C (slika~\ref{fig:ploca}).
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.9\textwidth]{primjer1_ploca.png}
+\caption{Stacionarna temperatura u ploči s dva grijača (zvjezdice). Bijele
+krivulje su izoterme.}
+\label{fig:ploca}
+\end{figure}
+
+\subsection{Primjena: gramijani modela zgrade}
+
+\paragraph{Model.} Zgradu s deset katova modeliramo kao posmični okvir:
+svaki kat je masa $m_k = 10^5$~kg, a susjedni katovi, kao i prvi kat i tlo,
+povezani su krutošću $k = 10^8$~N/m . Uz vektor pomaka katova
+$q$ jednadžba gibanja glasi
+\begin{equation}
+ M\ddot{q} + D\dot{q} + Kq = F u(t),
+\end{equation}
+gdje je $u$ sila (npr.\ vjetra) na vrhu zgrade, a $D = \alpha M + \beta K$
+Rayleighevo prigušenje. Parametri $\alpha$ i $\beta$ odabrani su tako da prva
+dva moda imaju $2~\%$ prigušenja, pa je
+$\alpha = 2\zeta\omega_1\omega_2/(\omega_1 + \omega_2)$ i
+$\beta = 2\zeta/(\omega_1 + \omega_2)$, uz $\zeta = 0{,}02$
+. U prostoru stanja $x = [q;\, \dot{q}]$ dobivamo sustav reda
+$20$:
+\begin{equation}
+ \dot{x} = Ax + Bu, \qquad y = Cx,
+\end{equation}
+gdje je izlaz $y$ pomak zadnjeg kata. Osnovni period zgrade je $1{,}33$~s,
+što je realistična vrijednost za zgradu te visine, a najveći realni dio svojstvenih
+vrijednosti matrice $A$ iznosi $-0{,}0945$, pa je sustav stabilan.
+
+\paragraph{Gramijani.} Za stabilan sustav gramijan osmotrivosti
+$Q = \int_0^\infty e^{A^{T}t}C^{T}Ce^{At}\,dt$ i gramijan upravljivosti
+$P = \int_0^\infty e^{At}BB^{T}e^{A^{T}t}\,dt$ jedinstvena su rješenja
+Ljapunovljevih jednadžbi 
+\begin{equation}
+ A^{T}Q + QA = -C^{T}C, \qquad AP + PA^{T} = -BB^{T} .
+ \label{eq:gramijani}
+\end{equation}
+Prva je jednadžba oblika \eqref{eq:ljapunov}, a druga postaje takva zamjenom
+$A \to A^{T}$, pa se obje rješavaju funkcijom \texttt{lyapunov\_bs}. Relativni
+reziduali su $7{,}3\cdot10^{-17}$ i $8{,}9\cdot10^{-17}$, a razlike prema
+funkciji \texttt{lyap} $6{,}7\cdot10^{-13}$ i $9{,}8\cdot10^{-13}$. Iz
+gramijana dobivamo sljedeće veličine.
+
+\begin{itemize}
+ \item \textbf{Energija izlaza.} Za slobodno gibanje iz početnog stanja
+ $x_0$ vrijedi $y(t) = Ce^{At}x_0$, pa iz definicije gramijana slijedi
+ \begin{equation}
+ \int_0^\infty y(t)^2\,dt = x_0^{T}Qx_0 .
+ \end{equation}
+ Za zgradu linearno otklonjenu tako da je vrh pomaknut za $1$~cm
+ dobiva se $x_0^{T}Qx_0 = 1{,}91333867\cdot10^{-4}~\text{m}^2\text{s}$.
+ Neovisna provjera simulacijom ($x(t + \Delta t) = e^{A\Delta t}x(t)$
+ uz $\Delta t = 0{,}005$~s, $150$~s simulacije, integral trapeznom
+ formulom) daje $1{,}91333868\cdot10^{-4}~\text{m}^2\text{s}$, dakle
+ relativnu razliku od $2{,}1\cdot10^{-10}$.
+ \item \textbf{$\mathcal{H}_2$-norma} prijenosne funkcije
+ $G(s) = C(sI - A)^{-1}B$ može se izračunati iz bilo kojeg gramijana:
+ $\|G\|_{\mathcal{H}_2}^2 = \tr(CPC^{T}) = \tr(B^{T}QB)$
+ . Oba izraza daju
+ $6{,}65371921\cdot10^{-7}$, uz relativnu razliku
+ $3{,}1\cdot10^{-13}$, iako su $P$ i $Q$ rješenja dviju različitih
+ jednadžbi.
+ \item \textbf{Hankelove singularne vrijednosti}
+ $\sigma_i = \sqrt{\lambda_i(PQ)}$ mjere koliko je pojedino stanje
+ važno za ulazno-izlazno ponašanje sustava i temelj su metoda
+ redukcije modela. Prve dvije nose
+ $87{,}2~\%$ zbroja svih $\sigma_i$, dakle ponašanje je gotovo u
+ cijelosti određeno prvim modom.
+ \item \textbf{Ljapunovljev kriterij stabilnosti.} Matrica $A$ je stabilna
+ ako i samo ako je rješenje jednadžbe $A^{T}X + XA = -I$ pozitivno
+ definitno. Najmanja svojstvena vrijednost izračunatog $X$ iznosi
+ $5{,}9\cdot10^{-2} > 0$. Bez prigušenja ($D = 0$) svojstvene
+ vrijednosti su $\pm i\omega_j$, pa za konjugirane parove vrijedi
+ $\lambda_i + \lambda_j = 0$; izračunati $\min|\lambda_i + \lambda_j|$
+ iznosi $5{,}5\cdot10^{-16}$. Uvjet jedinstvenosti
+ \eqref{eq:uvjet} tada nije ispunjen, što je u skladu s fizikalnom
+ slikom: neprigušena zgrada titra beskonačno dugo, pa integrali koji
+ definiraju gramijane divergiraju.
+\end{itemize}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{primjer2_zgrada.png}
+\caption{Lijevo: pomak vrha zgrade nakon otklona. Sredina: energija izlaza
+izračunata simulacijom teži vrijednosti $x_0^{T}Qx_0$ dobivenoj iz
+Ljapunovljeve jednadžbe. Desno: Hankelove singularne vrijednosti.}
+\label{fig:zgrada}
+\end{figure}
+
+
+\section{Zaključak}
+\label{sec:zakljucak}
+
+U radu je opisan i implementiran Bartels–Stewartov algoritam za
+Sylvesterovu jednadžbu $AX + XB = C$ i njezin simetrični slučaj
+$A^{T}X + XA = C$. Ključna ideja metode je zamjena dijagonalizacije realnom
+Schurovom formom: ortogonalne transformacije ne pojačavaju greške
+zaokruživanja, a kvazi-trokutasta struktura omogućuje rješavanje
+blok-supstitucijom kroz male sustave reda najviše četiri. Time se cijena
+rješavanja smanjuje s $\mathcal{O}\bigl((mn)^3\bigr)$ na
+$\mathcal{O}(m^3 + n^3)$ operacija.
+
+Implementacija u Juliji, uključujući vlastito svođenje na Hessenbergovu formu
+i QR algoritam, prošla je svih 100 testova. Relativni rezidual je na razini
+strojne preciznosti i jednak onome ugrađenih funkcija, a rješenja se od
+rješenja biblioteke LAPACK razlikuju samo za greške zaokruživanja. Naša je
+implementacija nekoliko puta sporija od LAPACK-a, što je posljedica
+optimizacija koje LAPACK koristi, a ne razlike u algoritmu.
+
+Primjene potvrđuju praktičnu vrijednost metode. Na diskretnoj Poissonovoj
+jednadžbi algoritam je već od nekoliko stotina nepoznanica brži od izravnog
+rješavanja i ne zahtijeva pohranu velike matrice sustava, a dobiveni red
+konvergencije $2$ odgovara teoriji. Na modelu zgrade gramijani izračunati iz
+Ljapunovljevih jednadžbi podudaraju se s neovisnom simulacijom uz relativnu
+razliku od $2\cdot10^{-10}$.
+
+Implementacija bi se mogla proširiti iterativnim poboljšanjem rješenja, koje
+opisuju Bartels i Stewart, preskakanjem Schurove redukcije kad se ista matrica
+koristi više puta te Hessenberg–Schurovom metodom , u kojoj se
+manja od dviju matrica svodi samo na Hessenbergovu formu.
+
+
+\begin{thebibliography}{99}
+
+\bibitem{bartels1972}
+R.~H. Bartels i G.~W. Stewart.
+\newblock Algorithm 432: Solution of the matrix equation $AX + XB = C$.
+\newblock \emph{Communications of the ACM}, 15(9):820--826, 1972.
+
+\bibitem{golub2013}
+G.~H. Golub i C.~F. Van~Loan.
+\newblock \emph{Matrix Computations}, 4.~izd.
+\newblock Johns Hopkins University Press, Baltimore, 2013.
+
+\end{thebibliography}
+
+\end{document}
