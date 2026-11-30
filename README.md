@@ -30,7 +30,7 @@ Primjeri trebaju paket `Plots` (`using Pkg; Pkg.add("Plots")`), a slike spremaju
 
 Za zadane matrice $A$, $B$ i $C$ traži se $X$ takav da je $AX + XB = C$. Rješenje je jedinstveno ako je $\alpha_i + \beta_j \neq 0$ za sve svojstvene vrijednosti $\alpha_i$ od $A$ i $\beta_j$ od $B$.
 
-Algoritam svodi $A$ i $B$ na realnu Schurovu formu, transformiranu jednadžbu rješava blok-supstitucijom i vraća rješenje natrag. Cijena je $\mathcal{O}(m^3 + n^3)$ umjesto $\mathcal{O}((mn)^3)$ za izravno rješavanje.
+Algoritam svodi $A$ i $B$ na realnu Schurovu formu, transformiranu jednadžbu rješava blok-supstitucijom i vraća rješenje nazad. Cijena je $\mathcal{O}(m^3 + n^3)$ umjesto $\mathcal{O}((mn)^3)$ za izravno rješavanje.
 
 ## Struktura
 
