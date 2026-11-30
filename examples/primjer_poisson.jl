@@ -103,4 +103,54 @@ savefig(plot(p_konv, p_vrijeme; layout = (1, 2), size = (1000, 420),
 println("    -> ", slika("primjer1_konvergencija.png"))
 
 
+# temperatura u ploči 2 m x 1m s dva grijaca
+println("\n1c) Temperatura u ploči")
+N = 60
+A, B, x, y, h = poisson_sustav(N)
+m, n = length(x), length(y)
+
+T_lijevo, T_desno, T_dolje, T_gore = 100.0, 20.0, 20.0, 20.0     # rubovi [C]
+grijaci = [(0.6, 0.5, 4000.0), (1.5, 0.35, 2500.0)]              # (x, y, q/k)
+sirina = 0.08
+
+izvor(x, y) = sum(q * exp(-((x - x0)^2 + (y - y0)^2) / (2 * sirina^2)) for (x0, y0, q) in grijaci)
+
+# rubne vrijednosti prelaze na desnu stranu
+F = [izvor(xi, yj) for xi in x, yj in y]
+F[1, :]   .+= T_lijevo / h^2
+F[end, :] .+= T_desno  / h^2
+F[:, 1]   .+= T_dolje  / h^2
+F[:, end] .+= T_gore   / h^2
+
+t = @elapsed (Tpl = bartels_stewart(A, B, F))
+@printf("    mreža %d x %d (%d nepoznanica), vrijeme %.3f s, rezidual %.1e\n",
+        m, n, m * n, t, relres(A, B, F, Tpl))
+@printf("    razlika prema LinearAlgebra.sylvester: %.1e C\n",
+        maximum(abs, Tpl - sylvester(A, B, -F)))
+for (x0, y0, _) in grijaci
+    i = argmin(abs.(x .- x0)); j = argmin(abs.(y .- y0))
+    @printf("    temperatura na grijaču (%.1f, %.2f) m: %.1f C\n", x0, y0, Tpl[i, j])
+end
+
+# mreža s rubovima, za crtanje
+xs = [0.0; x; Lx]; ys = [0.0; y; Ly]
+Tc = zeros(m + 2, n + 2)
+Tc[2:end-1, 2:end-1] = Tpl
+Tc[:, 1] .= T_dolje; Tc[:, end] .= T_gore
+Tc[1, :] .= T_lijevo; Tc[end, :] .= T_desno
+
+p_ploca = heatmap(xs, ys, Tc'; c = :inferno, aspect_ratio = :equal,
+                  xlims = (0, Lx), ylims = (0, Ly), xlabel = "x [m]", ylabel = "y [m]",
+                  colorbar_title = "T [C]", framestyle = :box,
+                  title = "Stacionarna temperatura u ploči (lijevi rub 100 C, ostali 20 C)",
+                  titlefontsize = 10)
+contour!(p_ploca, xs, ys, Tc'; levels = 12, linecolor = :white, linewidth = 0.6,
+         colorbar_entry = false)
+scatter!(p_ploca, first.(grijaci), getindex.(grijaci, 2); marker = :star5, ms = 9,
+         color = :cyan, label = "grijači")
+savefig(plot(p_ploca; size = (1000, 520), left_margin = 6Plots.mm, bottom_margin = 4Plots.mm),
+        slika("primjer1_ploca.png"))
+println("    -> ", slika("primjer1_ploca.png"))
+
+
 end # module PrimjerPoisson
